@@ -3,7 +3,7 @@ version 1.90.0-3
 architecture arm64
 summary "Rust compiler, Cargo and standard library for Haiku ARM64"
 description "Native Rust 1.90.0 toolchain for Haiku ARM64, including rustc, rustdoc, Cargo and the standard library. This is an experimental third-party port."
-packager "rainygirl <rainygirl@gmail.com>"
+packager "RENKU <renku@localhost>"
 vendor "RENKU"
 copyrights {
     "The Rust Project Developers and contributors"
