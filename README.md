@@ -216,3 +216,16 @@ bash build.sh
 Haiku executables and standard library, and checks that no Linux binary has
 slipped in. The transfer tar uses `--hard-dereference` because of BFS's
 hardlink limits, and the HPKG is made with Haiku's `package create`.
+
+### haiku_devel
+
+rustc links programs with `cc`, which needs Haiku's start-up objects
+(`crti.o`, `start_dyn.o`, `init_term_dyn.o`) and link libraries from
+`haiku_devel`; the RENKU ARM64 image ships no `haiku_devel`, so `rust_bin`
+(and `gcc`) depend on the one in the same repository.
+`package-haiku-devel.sh <haiku_devel hpkg>` repackages a `haiku_devel` from
+the RENKU ARM64 system build: the build system pins it to exactly its own
+`haiku` (`haiku == <version>`), which stops installing as soon as a new
+image is out, so the repackaged one requires `haiku >= <version>`. The files
+are unchanged; the shared libraries in `develop/lib` are symlinks to the
+running system's own.

@@ -207,3 +207,15 @@ bash build.sh
 Haiku용 실행 파일과 표준 라이브러리를 선택하고 Linux용 바이너리의 혼입을
 검사합니다. 전송용 tar는 BFS의 hardlink 제한 때문에 `--hard-dereference`를
 사용하며, HPKG 생성은 Haiku의 `package create`로 수행합니다.
+
+### haiku_devel
+
+rustc는 `cc`로 프로그램을 링크하며, 이때 `haiku_devel`의 시작 오브젝트
+(`crti.o`, `start_dyn.o`, `init_term_dyn.o`)와 링크용 라이브러리가 필요합니다.
+RENKU ARM64 이미지에는 `haiku_devel`이 없으므로 `rust_bin`(과 `gcc`)은 같은
+저장소의 `haiku_devel`에 의존합니다. `package-haiku-devel.sh <haiku_devel hpkg>`는
+RENKU ARM64 시스템 빌드의 `haiku_devel`을 다시 패키징합니다. 빌드 시스템은 이
+패키지를 자기 `haiku`와 정확히 같은 버전(`haiku == <버전>`)에 고정하므로 새
+이미지가 나오면 바로 설치되지 않습니다. 다시 패키징한 것은 `haiku >= <버전>`을
+요구합니다. 파일은 그대로이며, `develop/lib`의 공유 라이브러리는 실행 중인
+시스템의 것을 가리키는 심볼릭 링크입니다.
