@@ -17,37 +17,42 @@
 # stay as they are, only .PackageInfo changes (revision +1, vendor and
 # packager RENKU). Compression: zlib, as the original.
 #
+# The Linux build of `package` keeps file attributes in its build tree's
+# attribute emulation, <GEN>/attributes/<inode>/, which never forgets a
+# deleted file's: an extracted file that gets a reused inode would carry a
+# stranger's attributes into the package. So the tool runs with a private
+# copy of its libraries, made for each run, whose emulation uses an empty
+# directory of the run (the path built into libroot_build.so swapped for one
+# of the same length); the shared database is neither read nor changed. The
+# script fails unless the new package has exactly the original's attributes.
+#
 #   CONTAINER  default haiku-builder
 #   GEN        default /root/renku-arm64-work/generated.arm64 (package tool)
-#   LIBS       copy of GEN's objects/linux/lib whose libroot_build.so keeps
-#              attributes in STORE instead of GEN's shared store (made here if
-#              missing), default /root/haiku-devel-lib
 #   REVISION   default: the original's + 1
 set -e
 IN="${1:?haiku_devel hpkg}"
 OUTDIR="${2:-$(pwd)}"
 CONTAINER="${CONTAINER:-haiku-builder}"
 GEN="${GEN:-/root/renku-arm64-work/generated.arm64}"
-LIBS="${LIBS:-/root/haiku-devel-lib}"
-ORIGSTORE="$GEN/attributes"
-# same length as ORIGSTORE, so the path can be patched in place
-STORE="$(printf '%s' /root/haiku-devel-attrs/ \
-	| awk -v n=${#ORIGSTORE} '{ s = $0; while (length(s) < n) s = s "0"; print s }')"
 P="$GEN/objects/linux/arm64/release/tools/package/package"
 W=/tmp/haiku-devel-$$
 
 docker exec -i "$CONTAINER" sh -c "rm -rf $W; mkdir -p $W/s; cat > $W/in.hpkg" < "$IN"
-trap 'docker exec "$CONTAINER" rm -rf "$W" "$STORE"' EXIT
+trap 'docker exec "$CONTAINER" rm -rf "$W"' EXIT
+
+docker exec -i "$CONTAINER" sh -s "$GEN/objects/linux/lib" "$W" <<'EOS'
+set -e
+mkdir -p "$2/lib" && cp "$1"/*.so "$2/lib/"
+old=$(grep -ao '/[[:alnum:]/._-]*/attributes' "$2/lib/libroot_build.so" | head -1)
+new="$2/a"; while [ ${#new} -lt ${#old} ]; do new="${new}a"; done
+[ -n "$old" ] && [ ${#new} -eq ${#old} ] || { echo "cannot redirect $old" >&2; exit 1; }
+OLD=$old NEW=$new perl -0777 -pi -e 's/\Q$ENV{OLD}\E\0/$ENV{NEW}\0/' "$2/lib/libroot_build.so"
+grep -q "$new" "$2/lib/libroot_build.so" && mkdir "$new"
+EOS
 
 INFO="$(docker exec "$CONTAINER" sh -c "
 	set -e
-	if [ ! -f $LIBS/libroot_build.so ]; then
-		rm -rf $LIBS; cp -R $GEN/objects/linux/lib $LIBS
-		perl -pi -e 's{\Q$ORIGSTORE\E}{$STORE}g' $LIBS/libroot_build.so
-		grep -q '$STORE' $LIBS/libroot_build.so
-	fi
-	export LD_LIBRARY_PATH=$LIBS
-	rm -rf $STORE; mkdir -p $STORE
+	export LD_LIBRARY_PATH=$W/lib
 	$P extract -C $W/s $W/in.hpkg >&2
 	cat $W/s/.PackageInfo")"
 
@@ -74,9 +79,19 @@ provides		{ haiku_devel = $VER compat >= r1~alpha1 }
 requires		{ haiku >= $VER base }
 INFO
 
+# the original's file attributes, no others: entry name, attribute name,
+# size and type of each, compared as sorted lists
 docker exec "$CONTAINER" sh -c "
 	set -e
-	export LD_LIBRARY_PATH=$LIBS
-	$P create -z zlib -C $W/s $W/out.hpkg >&2"
+	export LD_LIBRARY_PATH=$W/lib
+	$P create -z zlib -C $W/s $W/out.hpkg >&2
+	for p in in out; do
+		$P list -a $W/\$p.hpkg |
+			awk '/^ *</ { print e \" \" \$0; next } { e = \$0; sub(/ +[0-9].*/, \"\", e) }' |
+			LC_ALL=C sort > $W/\$p.attrs
+	done
+	cmp -s $W/in.attrs $W/out.attrs || {
+		echo 'the new package has other file attributes than the original:' >&2
+		diff $W/in.attrs $W/out.attrs | head -20 >&2; exit 1; }"
 docker exec "$CONTAINER" cat "$W/out.hpkg" > "$OUTDIR/$OUT"
 ls -la "$OUTDIR/$OUT"
